@@ -99,6 +99,14 @@ class ReaderPanel {
     async onMessage(message) {
         switch (message?.type) {
             case "edgeTTS:speak": {
+                // 杀掉上一个进程，避免并发
+                if (this._edgeTtsProcess) {
+                    this._edgeTtsProcess.kill();
+                    this._edgeTtsProcess = null;
+                }
+                this._edgeTtsGen = (this._edgeTtsGen || 0) + 1;
+                const gen = this._edgeTtsGen;
+
                 const cp = require("child_process");
                 const path = require("path");
                 const fs = require("fs");
@@ -133,6 +141,12 @@ class ReaderPanel {
                     childProcess = cp.exec(`"${pythonCmd}" "${pyScript}" --input-file "${tmpFile}" --voice "${voice}" --rate ${sapiRate}`,
                         { maxBuffer: 1024 * 1024 * 10, windowsHide: true },
                         (err, stdout, stderr) => {
+                            // generation 过期则丢弃（被 cancel 或新 speak 覆盖）
+                            if (gen !== self._edgeTtsGen) {
+                                // 已经过期，不重试
+                                if (err) console.log("[SAPI5] stale backend error, ignoring");
+                                return;
+                            }
                             if (err) {
                                 console.warn("[SAPI5] cmd", pythonCmd, "failed:", err.message.substring(0,80));
                                 childProcess = null;
@@ -159,6 +173,7 @@ class ReaderPanel {
                 return;
             }
             case "edgeTTS:cancel": {
+                this._edgeTtsGen = (this._edgeTtsGen || 0) + 1;
                 if (this._edgeTtsProcess) {
                     console.log("[SAPI5] killing process");
                     this._edgeTtsProcess.kill();

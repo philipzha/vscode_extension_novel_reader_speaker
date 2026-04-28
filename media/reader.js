@@ -33,6 +33,7 @@
   let edgeAudioSrc = null;    // AudioBufferSourceNode
   let edgeAudioGain = null;
   let edgeTtsSegmentText = "";
+  let edgeAudioGen = 0;       // 每次 speak/cancel 递增，防 decodeAudioData 异步回调过期
 
   console.log("[SAPI5] Hijack loaded (OFFLINE SAPI5 MODE)");
 
@@ -42,6 +43,7 @@
     speak: function(utterance) {
       var txt = utterance.text || "";
       console.log("[SAPI5] speak() len:", txt.length, "rate:", utterance.rate);
+      edgeAudioGen++;
       edgeSpeaking = true;
       edgePaused = false;
       edgeUtterance = utterance;
@@ -57,6 +59,7 @@
     },
     cancel: function() {
       console.log("[SAPI5] cancel()");
+      edgeAudioGen++;
       edgeSpeaking = false;
       edgePaused = false;
       edgeUtterance = null;
@@ -116,12 +119,14 @@
       if (u && u.onend) u.onend({ type: 'end' });
       return;
     }
+    var gen = edgeAudioGen;
     try {
       var binaryStr = atob(base64Data);
       var len = binaryStr.length;
       var bytes = new Uint8Array(len);
       for (var i = 0; i < len; i++) bytes[i] = binaryStr.charCodeAt(i);
       edgeAudioCtx.decodeAudioData(bytes.buffer, function(buffer) {
+        if (gen !== edgeAudioGen) { console.log("[SAPI5] stale decodeAudioData, ignoring"); return; }
         if (!edgeUtterance) return;
         var source = edgeAudioCtx.createBufferSource();
         source.buffer = buffer;
@@ -143,6 +148,7 @@
           if (u && u.onend) u.onend({ type: 'end' });
         };
       }, function(err) {
+        if (gen !== edgeAudioGen) return;
         console.error("[SAPI5] decodeAudioData error:", err);
         edgeSpeaking = false;
         var u = edgeUtterance;
@@ -1472,9 +1478,9 @@
         useSelection: true,
       });
     } else {
-      console.log("[TTS] 从当前位置开始朗读");
+      console.log("[TTS] 从当前位置/上次位置开始朗读");
       await startReadAloud(null, {
-        allowSavedAnchorFallback: false,
+        allowSavedAnchorFallback: true,
         useSelection: false,
       });
     }
@@ -1552,6 +1558,7 @@
         if (!text) return;
 
         const anchorBase = `epub:${contentIdx}:${blockIdx++}`;
+        node.dataset.ttsAnchor = anchorBase;
         pushSegments(segments, text, anchorBase, node);
       });
 
@@ -2193,6 +2200,32 @@ svg text, text {
       return;
     }
 
+    if (key === "arrowdown" && e.altKey && !withPrimary) {
+      e.preventDefault();
+      if (!ttsSegments || ttsSegments.length === 0) return;
+      // 跳到下一段继续朗读
+      const curAnchorBase = ttsSegments[ttsCurrentIndex]?.anchorBase;
+      let nextIdx = -1;
+      for (let i = ttsCurrentIndex + 1; i < ttsSegments.length; i++) {
+        if (ttsSegments[i].anchorBase !== curAnchorBase) {
+          nextIdx = i;
+          break;
+        }
+      }
+      if (nextIdx === -1) {
+        setTtsState("已经是最后一段了");
+        refreshTtsControlsSoon();
+        return;
+      }
+      const nextAnchor = ttsSegments[nextIdx].anchorBase;
+      console.log("[TTS] Alt+Down 跳转到下一段，锚点:", nextAnchor);
+      stopReadAloud({ silent: true, clearAnchor: false });
+      invalidateTtsQueue();
+      progress.ttsLastAnchor = nextAnchor;
+      void startReadAloud(nextAnchor, { allowSavedAnchorFallback: true });
+      return;
+    }
+
     switch (e.key) {
       case "ArrowLeft":
       case "PageUp":
@@ -2238,6 +2271,64 @@ svg text, text {
     } else if (clickX > rect.width * 0.7) {
       pageDown();
     }
+  });
+
+  // 双击段落 → 从此段开始朗读
+  scroller.addEventListener("dblclick", async (e) => {
+    // 找到最近的有 data-tts-anchor 的元素
+    let target = e.target;
+
+    // EPUB 模式下，点在 iframe 内时 target 是 iframe 的 document
+    if (bookType === "epub" && epubRendition) {
+      const contents = epubRendition.getContents();
+      if (contents && contents.length > 0) {
+        for (const content of contents) {
+          const doc = content?.document;
+          if (doc && (doc === target.ownerDocument || doc.body?.contains(target))) {
+            // 在 EPUB iframe 内查找 data-tts-anchor
+            let el = target.closest?.("[data-tts-anchor]");
+            if (!el) {
+              // 手动向上遍历
+              el = target;
+              while (el && el !== doc.body) {
+                if (el.dataset?.ttsAnchor) break;
+                el = el.parentElement;
+              }
+              if (!el || !el.dataset?.ttsAnchor) el = null;
+            }
+            if (el) {
+              target = el;
+            }
+            break;
+          }
+        }
+      }
+    } else {
+      // 普通文本模式，在 scroller 内查找
+      let el = target.closest?.("[data-tts-anchor]");
+      if (!el) {
+        el = target;
+        while (el && el !== scroller) {
+          if (el.dataset?.ttsAnchor) break;
+          el = el.parentElement;
+        }
+        if (!el || !el.dataset?.ttsAnchor) el = null;
+      }
+      if (el) {
+        target = el;
+      }
+    }
+
+    const anchor = target?.dataset?.ttsAnchor;
+    if (!anchor) return;
+
+    console.log("[TTS] 双击段落，锚点:", anchor);
+    e.preventDefault();
+
+    stopReadAloud({ silent: true, clearAnchor: false });
+    invalidateTtsQueue();
+    progress.ttsLastAnchor = anchor;
+    await startReadAloud(anchor, { allowSavedAnchorFallback: true });
   });
 
   window.addEventListener("message", async (event) => {
