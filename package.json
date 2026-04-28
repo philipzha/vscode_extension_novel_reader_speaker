@@ -1,0 +1,91 @@
+{
+	"name": "vs-reader",
+	"displayName": "VS Reader",
+	"description": "在 VS Code 里阅读 EPUB、TXT、Markdown 的简洁阅读器。支持连续滚动、主题切换、进度记忆、听书功能。",
+	"version": "1.0.6",
+	"publisher": "studiozenith",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/zenithyangg/vsreader.git"
+	},
+	"bugs": {
+		"url": "https://github.com/zenithyangg/vsreader/issues"
+	},
+	"homepage": "https://github.com/zenithyangg/vsreader#readme",
+	"icon": "media/icon.png",
+	"engines": {
+		"vscode": "^1.85.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"keywords": [
+		"reader",
+		"epub",
+		"ebook",
+		"tts",
+		"read aloud",
+		"vscode reader",
+		"阅读器",
+		"电子书",
+		"markdown",
+		"txt"
+	],
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"main": "./out/extension.js",
+	"contributes": {
+		"commands": [
+			{
+				"command": "reader.openBook",
+				"title": "Reader: Open Book",
+				"category": "Reader"
+			},
+			{
+				"command": "reader.openBookWithFile",
+				"title": "Reader: Open File",
+				"category": "Reader"
+			}
+		],
+		"menus": {
+			"explorer/context": [
+				{
+					"when": "resourceExtname == .epub",
+					"command": "reader.openBookWithFile",
+					"group": "navigation"
+				}
+			]
+		},
+		"keybindings": [
+			{
+				"command": "reader.openBook",
+				"key": "ctrl+alt+r",
+				"mac": "cmd+alt+r"
+			}
+		]
+	},
+	"scripts": {
+		"compile": "tsc -p ./",
+		"watch": "tsc -watch -p ./",
+		"prepare": "npm run compile",
+		"package": "vsce package",
+		"publish": "vsce publish"
+	},
+	"devDependencies": {
+		"@types/node": "^20.11.30",
+		"@types/vscode": "^1.85.0",
+		"@vscode/vsce": "^2.22.0",
+		"typescript": "^5.4.5"
+	},
+	"dependencies": {
+		"epubjs": "^0.3.93",
+		"jszip": "^3.10.1"
+	},
+	"__metadata": {
+		"installedTimestamp": 1777395280893,
+		"targetPlatform": "undefined",
+		"size": 483583
+	}
+}
